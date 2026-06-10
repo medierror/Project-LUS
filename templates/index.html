@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>MalwareAI — Behavioral Detection System</title>
+<meta name="description" content="AI-powered malware detection using behavioral analysis with Random Forest and Gradient Boosting."/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet"/>
+<style>
+/* ── TOKENS ─────────────────────────────────────────────────── */
+:root {
+  --bg:        #060a14;
+  --card:      #111827;
+  --border:    rgba(99,179,237,0.12);
+  --border-h:  rgba(99,179,237,0.35);
+  --text:      #e2e8f0;
+  --muted:     #64748b;
+  --accent:    #38bdf8;
+  --accent2:   #818cf8;
+  --green:     #34d399;
+  --red:       #f87171;
+  --yellow:    #fbbf24;
+  --radius:    14px;
+  --font:      'Inter', sans-serif;
+  --mono:      'JetBrains Mono', monospace;
+  --ease:      0.3s cubic-bezier(0.4,0,0.2,1);
+}
+
+/* ── RESET ──────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── BACKGROUND ─────────────────────────────────────────────── */
+.bg-canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.bg-canvas canvas { width: 100%; height: 100%; }
+.bg-gradient {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 10%, rgba(56,189,248,0.07) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 80% 90%, rgba(129,140,248,0.06) 0%, transparent 60%),
+    radial-gradient(ellipse 50% 60% at 50% 50%, rgba(248,113,113,0.04) 0%, transparent 70%);
+}
+
+/* ── LAYOUT ─────────────────────────────────────────────────── */
+.layout { display: flex; min-height: 100vh; position: relative; z-index: 1; }
+
+/* ── SIDEBAR ────────────────────────────────────────────────── */
+.sidebar {
+  width: 260px; flex-shrink: 0;
+  background: rgba(11,18,32,0.88);
+  backdrop-filter: blur(20px);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  position: fixed; top: 0; left: 0; bottom: 0;
+  z-index: 100; overflow-y: auto;
+}
+.sidebar-logo { padding: 28px 24px 20px; border-bottom: 1px solid var(--border); }
+.logo-icon { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.logo-shield {
+  width: 38px; height: 38px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  font-size: 20px; box-shadow: 0 0 20px rgba(56,189,248,0.3); flex-shrink: 0;
+}
+.logo-text { display: flex; flex-direction: column; }
+.logo-title { font-size: 15px; font-weight: 800; letter-spacing: -0.3px; color: #fff; }
+.logo-sub   { font-size: 10px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-top: 1px; }
+
+.nav { padding: 16px 12px; flex: 1; }
+.nav-section { font-size: 10px; color: var(--muted); letter-spacing: 1.5px; text-transform: uppercase; padding: 8px 12px 4px; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; border-radius: 10px; cursor: pointer;
+  transition: var(--ease); margin-bottom: 2px;
+  font-size: 14px; font-weight: 500; color: var(--muted);
+  border: 1px solid transparent;
+}
+.nav-item:hover { color: var(--text); border-color: var(--border); background: rgba(255,255,255,0.03); }
+.nav-item.active {
+  color: #fff;
+  background: linear-gradient(90deg, rgba(56,189,248,0.15), rgba(129,140,248,0.1));
+  border-color: rgba(56,189,248,0.25);
+}
+.nav-item.active .nav-dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.nav-icon  { font-size: 17px; width: 22px; text-align: center; }
+.nav-dot   { width: 6px; height: 6px; border-radius: 50%; background: transparent; margin-left: auto; transition: var(--ease); }
+
+.sidebar-footer {
+  padding: 16px 20px; border-top: 1px solid var(--border);
+  font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 4px;
+}
+.status-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 6px var(--green); margin-right: 6px;
+  animation: blink 2s infinite;
+}
+@keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+
+/* ── MAIN ───────────────────────────────────────────────────── */
+.main { flex: 1; margin-left: 260px; min-height: 100vh; display: flex; flex-direction: column; }
+
+/* ── TOPBAR ─────────────────────────────────────────────────── */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  background: rgba(6,10,20,0.82); backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border);
+  padding: 16px 32px; display: flex; align-items: center; justify-content: space-between;
+}
+.page-title { font-size: 20px; font-weight: 700; }
+.page-sub   { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.topbar-right { display: flex; gap: 10px; align-items: center; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid;
+}
+.badge-green { color: var(--green); border-color: rgba(52,211,153,0.3); background: rgba(52,211,153,0.08); }
+.badge-blue  { color: var(--accent); border-color: rgba(56,189,248,0.3); background: rgba(56,189,248,0.08); }
+
+/* ── PAGE SECTIONS ──────────────────────────────────────────── */
+.page { display: none; padding: 32px; }
+.page.active { display: block; }
+
+/* ── CARDS ──────────────────────────────────────────────────── */
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 24px;
+  transition: var(--ease); position: relative; overflow: hidden;
+}
+.card::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(135deg, rgba(56,189,248,0.03), transparent);
+  pointer-events: none;
+}
+.card:hover { border-color: var(--border-h); }
+.card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.card-title  { font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+
+/* ── STAT CARDS ─────────────────────────────────────────────── */
+.stats-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 24px; }
+.stat-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px 22px;
+  position: relative; overflow: hidden; transition: var(--ease);
+}
+.stat-card::after {
+  content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+  background: var(--line-color, var(--accent)); opacity: 0.6;
+}
+.stat-card:hover { transform: translateY(-2px); border-color: var(--border-h); }
+.stat-icon  { font-size: 28px; margin-bottom: 12px; display: block; }
+.stat-value { font-size: 32px; font-weight: 800; line-height: 1; margin-bottom: 4px; }
+.stat-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+.stat-card.blue   { --line-color: var(--accent); }
+.stat-card.green  { --line-color: var(--green); }
+.stat-card.red    { --line-color: var(--red); }
+.stat-card.purple { --line-color: var(--accent2); }
+
+/* ── METRIC BARS ────────────────────────────────────────────── */
+.metric-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.metric-name { font-size: 12px; color: var(--muted); width: 80px; flex-shrink: 0; }
+.metric-bar-wrap { flex: 1; height: 8px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; }
+.metric-bar { height: 100%; border-radius: 4px; transition: width 1.2s cubic-bezier(0.4,0,0.2,1); }
+.metric-val { font-size: 13px; font-weight: 600; font-family: var(--mono); width: 52px; text-align: right; }
+
+/* ── CONFUSION MATRIX ───────────────────────────────────────── */
+.cm-labels { display: flex; justify-content: space-around; font-size: 10px; color: var(--muted); margin-bottom: 6px; }
+.cm-grid   { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.cm-cell   { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px; border-radius: 8px; font-family: var(--mono); }
+.cm-cell .cm-num { font-size: 26px; font-weight: 800; }
+.cm-cell .cm-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
+.cm-tp { background: rgba(52,211,153,0.15); color: var(--green); }
+.cm-tn { background: rgba(56,189,248,0.12); color: var(--accent); }
+.cm-fp { background: rgba(251,191,36,0.12);  color: var(--yellow); }
+.cm-fn { background: rgba(248,113,113,0.12); color: var(--red); }
+
+/* ── FEATURE IMPORTANCE ─────────────────────────────────────── */
+.fi-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.fi-name { font-size: 11px; color: var(--muted); width: 170px; flex-shrink: 0; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fi-bar-wrap { flex: 1; height: 10px; background: rgba(255,255,255,0.05); border-radius: 5px; overflow: hidden; }
+.fi-bar { height: 100%; border-radius: 5px; transition: width 1.4s cubic-bezier(0.4,0,0.2,1); }
+.fi-val { font-size: 11px; font-family: var(--mono); width: 48px; text-align: right; color: var(--muted); }
+
+/* ── PCA CANVAS ─────────────────────────────────────────────── */
+#pcaCanvas { width: 100%; border-radius: 10px; background: rgba(0,0,0,0.3); cursor: crosshair; }
+
+/* ── ANALYZER LAYOUT ────────────────────────────────────────── */
+.analyzer-layout { display: grid; grid-template-columns: 1fr 380px; gap: 24px; align-items: start; }
+
+/* ── SLIDERS ────────────────────────────────────────────────── */
+.sliders-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.slider-item  { display: flex; flex-direction: column; gap: 8px; }
+.slider-header { display: flex; justify-content: space-between; align-items: baseline; }
+.slider-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+.slider-value { font-size: 13px; font-weight: 700; font-family: var(--mono); color: var(--accent); transition: color 0.3s; }
+.slider-value.danger  { color: var(--red); }
+.slider-value.warning { color: var(--yellow); }
+.slider-value.safe    { color: var(--green); }
+
+input[type="range"] {
+  width: 100%; height: 6px; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  border-radius: 3px; outline: none; background: rgba(255,255,255,0.1);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  cursor: pointer; box-shadow: 0 0 10px rgba(56,189,248,0.5);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.25); box-shadow: 0 0 16px rgba(56,189,248,0.8);
+}
+
+/* ── GAUGE PANEL ────────────────────────────────────────────── */
+.gauge-panel { position: sticky; top: 80px; }
+.gauge-container { display: flex; flex-direction: column; align-items: center; padding: 28px 20px; }
+.gauge-svg-wrap { position: relative; width: 220px; height: 130px; }
+.gauge-svg   { overflow: visible; }
+.gauge-needle {
+  transform-origin: 110px 110px;
+  transition: transform 1.2s cubic-bezier(0.34,1.56,0.64,1);
+}
+.gauge-value-display {
+  position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); text-align: center;
+}
+.gauge-pct  { font-size: 36px; font-weight: 900; font-family: var(--mono); line-height: 1; }
+.gauge-unit { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+.verdict-box { margin-top: 20px; width: 100%; padding: 16px; border-radius: 12px; text-align: center; transition: all 0.5s; border: 1px solid transparent; }
+.verdict-box.malware { background: rgba(248,113,113,0.12); border-color: rgba(248,113,113,0.35); }
+.verdict-box.normal  { background: rgba(52,211,153,0.10);  border-color: rgba(52,211,153,0.3); }
+.verdict-box.waiting { background: rgba(100,116,139,0.08); border-color: rgba(100,116,139,0.2); }
+.verdict-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.verdict-text  { font-size: 22px; font-weight: 900; letter-spacing: 2px; }
+.verdict-box.malware .verdict-text { color: var(--red); text-shadow: 0 0 20px rgba(248,113,113,0.5); }
+.verdict-box.normal  .verdict-text { color: var(--green); text-shadow: 0 0 20px rgba(52,211,153,0.4); }
+.verdict-box.waiting .verdict-text { color: var(--muted); }
+
+.model-probs { width: 100%; margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.model-prob-row { display: flex; align-items: center; gap: 10px; }
+.model-prob-label { font-size: 11px; color: var(--muted); width: 130px; }
+.model-prob-bar-wrap { flex: 1; height: 8px; background: rgba(255,255,255,0.07); border-radius: 4px; overflow: hidden; }
+.model-prob-bar { height: 100%; border-radius: 4px; transition: width 0.8s ease; }
+.model-prob-bar.rf  { background: linear-gradient(90deg, #38bdf8, #818cf8); }
+.model-prob-bar.gb  { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+.model-prob-bar.ens { background: linear-gradient(90deg, var(--accent), var(--red)); }
+.model-prob-val { font-size: 12px; font-family: var(--mono); width: 48px; text-align: right; font-weight: 600; }
+
+/* ── BUTTONS ────────────────────────────────────────────────── */
+.btn-row { display: flex; gap: 10px; margin-top: 20px; }
+.btn {
+  flex: 1; padding: 11px 16px; border-radius: 10px; border: none; cursor: pointer;
+  font-size: 13px; font-weight: 600; font-family: var(--font); transition: var(--ease);
+}
+.btn-primary  { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; box-shadow: 0 4px 20px rgba(56,189,248,0.25); }
+.btn-primary:hover  { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(56,189,248,0.4); }
+.btn-secondary { background: rgba(255,255,255,0.05); color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover { background: rgba(255,255,255,0.09); border-color: var(--border-h); }
+.btn-danger   { background: rgba(248,113,113,0.12); color: var(--red); border: 1px solid rgba(248,113,113,0.25); }
+.btn-danger:hover { background: rgba(248,113,113,0.2); }
+
+/* ── VIZ GRID ───────────────────────────────────────────────── */
+.viz-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 20px; }
+.viz-card {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  overflow: hidden; transition: var(--ease); cursor: zoom-in;
+}
+.viz-card:hover { border-color: var(--border-h); transform: translateY(-2px); box-shadow: 0 12px 40px rgba(0,0,0,0.4); }
+.viz-card-header {
+  padding: 14px 18px; border-bottom: 1px solid var(--border);
+  font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px;
+}
+.viz-card img { width: 100%; display: block; }
+.viz-card.wide { grid-column: span 2; }
+.viz-placeholder { height: 200px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
+
+/* ── LIGHTBOX ───────────────────────────────────────────────── */
+.lightbox {
+  position: fixed; inset: 0; z-index: 999;
+  background: rgba(0,0,0,0.92); display: flex; align-items: center; justify-content: center;
+  opacity: 0; pointer-events: none; transition: opacity 0.3s; backdrop-filter: blur(10px);
+}
+.lightbox.open { opacity: 1; pointer-events: all; }
+.lightbox img  { max-width: 92vw; max-height: 88vh; border-radius: 12px; box-shadow: 0 20px 80px rgba(0,0,0,0.8); }
+.lightbox-close {
+  position: absolute; top: 24px; right: 28px; font-size: 24px; color: #fff; cursor: pointer;
+  background: rgba(255,255,255,0.1); border: none; width: 40px; height: 40px;
+  border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: var(--ease);
+}
+.lightbox-close:hover { background: rgba(255,255,255,0.2); }
+
+/* ── REPORT ─────────────────────────────────────────────────── */
+.report-grid  { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+.two-col      { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.insight-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }
+.insight-title { font-size: 13px; font-weight: 700; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+.insight-item  {
+  display: flex; gap: 10px; margin-bottom: 12px;
+  padding: 10px 12px; border-radius: 8px;
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05);
+}
+.insight-key  { font-size: 11px; font-weight: 700; color: var(--accent); font-family: var(--mono); white-space: nowrap; margin-top: 1px; }
+.insight-desc { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+.limit-item { display: flex; gap: 12px; margin-bottom: 10px; padding: 12px 14px; border-radius: 8px; border-left: 3px solid; }
+.limit-item.critical { border-color: var(--red);    background: rgba(248,113,113,0.06); }
+.limit-item.high     { border-color: var(--yellow); background: rgba(251,191,36,0.06); }
+.limit-item.medium   { border-color: var(--accent); background: rgba(56,189,248,0.06); }
+.limit-icon { font-size: 18px; flex-shrink: 0; }
+.limit-name { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+.limit-desc { font-size: 12px; color: var(--muted); line-height: 1.55; }
+
+.improve-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 20px; margin: 4px;
+  font-size: 12px; font-weight: 600; border: 1px solid; transition: var(--ease); cursor: default;
+}
+.improve-tag:hover { transform: translateY(-1px); }
+.tag-blue   { color: var(--accent);  border-color: rgba(56,189,248,0.3);  background: rgba(56,189,248,0.08); }
+.tag-green  { color: var(--green);   border-color: rgba(52,211,153,0.3);  background: rgba(52,211,153,0.08); }
+.tag-purple { color: var(--accent2); border-color: rgba(129,140,248,0.3); background: rgba(129,140,248,0.08); }
+.tag-red    { color: var(--red);     border-color: rgba(248,113,113,0.3); background: rgba(248,113,113,0.08); }
+.tag-yellow { color: var(--yellow);  border-color: rgba(251,191,36,0.3);  background: rgba(251,191,36,0.08); }
+
+/* ── LOADING OVERLAY ────────────────────────────────────────── */
+.loading-overlay {
+  position: fixed; inset: 0; z-index: 9999;
+  background: var(--bg); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 20px; transition: opacity 0.5s;
+}
+.loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.loader-ring {
+  width: 60px; height: 60px; border-radius: 50%;
+  border: 3px solid rgba(56,189,248,0.15); border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-text { font-size: 14px; color: var(--muted); font-family: var(--mono); }
+.loader-sub  { font-size: 11px; color: rgba(100,116,139,0.6); font-family: var(--mono); }
+
+/* ── TOAST ──────────────────────────────────────────────────── */
+#toast {
+  position: fixed; bottom: 28px; left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  background: rgba(15,22,40,0.97); border: 1px solid var(--border-h);
+  border-radius: 30px; padding: 10px 22px;
+  font-size: 13px; font-weight: 600; color: var(--text);
+  z-index: 9998; backdrop-filter: blur(16px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.3s, transform 0.3s;
+  white-space: nowrap; display: flex; align-items: center; gap: 8px;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ── SCROLLBAR ──────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(99,179,237,0.2); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(99,179,237,0.4); }
+
+/* ── MISC ───────────────────────────────────────────────────── */
+.sep { height: 24px; }
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="logo-shield" style="width:52px;height:52px;font-size:28px;border-radius:14px;">🛡</div>
+  <div class="loader-ring"></div>
+  <div class="loader-text" id="loadingText">Loading model data...</div>
+  <div class="loader-sub">Flask + scikit-learn backend</div>
+</div>
+
+<!-- Particle canvas -->
+<div class="bg-canvas"><canvas id="particleCanvas"></canvas></div>
+<div class="bg-gradient"></div>
+
+<!-- Lightbox -->
+<div class="lightbox" id="lightbox">
+  <button class="lightbox-close" id="lightboxClose">✕</button>
+  <img id="lightboxImg" src="" alt=""/>
+</div>
+
+<div class="layout">
+
+<!-- ── SIDEBAR ─────────────────────────────────────────────── -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <span class="logo-icon">
+      <div class="logo-shield">🛡</div>
+      <div class="logo-text">
+        <span class="logo-title">MalwareAI</span>
+        <span class="logo-sub">Detection System</span>
+      </div>
+    </span>
+  </div>
+
+  <nav class="nav">
+    <div class="nav-section">Navigation</div>
+    <div class="nav-item active" id="nav-dashboard"      onclick="showPage('dashboard')">
+      <span class="nav-icon">📊</span><span>Dashboard</span><span class="nav-dot"></span>
+    </div>
+    <div class="nav-item"        id="nav-analyzer"       onclick="showPage('analyzer')">
+      <span class="nav-icon">🔬</span><span>Live Analyzer</span><span class="nav-dot"></span>
+    </div>
+    <div class="nav-item"        id="nav-visualizations" onclick="showPage('visualizations')">
+      <span class="nav-icon">📈</span><span>Visualizations</span><span class="nav-dot"></span>
+    </div>
+    <div class="nav-item"        id="nav-report"         onclick="showPage('report')">
+      <span class="nav-icon">📄</span><span>Analysis Report</span><span class="nav-dot"></span>
+    </div>
+
+    <div class="nav-section" style="margin-top:14px;">Presets</div>
+    <div class="nav-item" id="preset-normal"     onclick="loadPreset('normal')">
+      <span class="nav-icon">✅</span><span>Normal Profile</span>
+    </div>
+    <div class="nav-item" id="preset-suspicious" onclick="loadPreset('suspicious')">
+      <span class="nav-icon">⚠️</span><span>Suspicious Profile</span>
+    </div>
+    <div class="nav-item" id="preset-malware"    onclick="loadPreset('malware')">
+      <span class="nav-icon">☠️</span><span>HydraRAT Profile</span>
+    </div>
+  </nav>
+
+  <div class="sidebar-footer">
+    <div><span class="status-dot"></span>Models active &amp; ready</div>
+    <div style="margin-top:3px;">Random Forest + Gradient Boosting</div>
+    <div style="margin-top:2px;font-size:10px;opacity:0.5;">2,500 samples · 15 behavioral features</div>
+  </div>
+</aside>
+
+<!-- ── MAIN ────────────────────────────────────────────────── -->
+<main class="main">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div>
+      <div class="page-title" id="topbarTitle">Dashboard</div>
+      <div class="page-sub"   id="topbarSub">Overview of dataset, models, and performance metrics</div>
+    </div>
+    <div class="topbar-right">
+      <div class="badge badge-green"><span>●</span> Live</div>
+      <div class="badge badge-blue">v1.0</div>
+    </div>
+  </div>
+
+  <!-- ── DASHBOARD ─────────────────────────────────────────── -->
+  <div class="page active" id="page-dashboard">
+    <div class="stats-grid">
+      <div class="stat-card blue">  <span class="stat-icon">🗃️</span><div class="stat-value" id="s-total">—</div>  <div class="stat-label">Total Samples</div></div>
+      <div class="stat-card green"> <span class="stat-icon">✅</span> <div class="stat-value" id="s-normal">—</div> <div class="stat-label">Normal Programs</div></div>
+      <div class="stat-card red">   <span class="stat-icon">☠️</span> <div class="stat-value" id="s-malware">—</div><div class="stat-label">Malware Samples</div></div>
+      <div class="stat-card purple"><span class="stat-icon">🔢</span><div class="stat-value" id="s-features">—</div><div class="stat-label">Behavioral Features</div></div>
+    </div>
+
+    <div class="two-col" style="margin-bottom:24px;">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🌲 Random Forest</div>
+          <div class="badge badge-green" id="rf-auc-badge">AUC —</div>
+        </div>
+        <div id="rf-metrics"></div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🚀 Gradient Boosting</div>
+          <div class="badge badge-blue" id="gb-auc-badge">AUC —</div>
+        </div>
+        <div id="gb-metrics"></div>
+      </div>
+    </div>
+
+    <div class="two-col" style="margin-bottom:24px;">
+      <div class="card">
+        <div class="card-header"><div class="card-title">🔲 Confusion Matrix — RF</div></div>
+        <div class="cm-labels"><span>Pred: Normal</span><span>Pred: Malware</span></div>
+        <div class="cm-grid" id="cm-rf"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-title">🔲 Confusion Matrix — GB</div></div>
+        <div class="cm-labels"><span>Pred: Normal</span><span>Pred: Malware</span></div>
+        <div class="cm-grid" id="cm-gb"></div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-header"><div class="card-title">📌 Feature Importance (RF)</div></div>
+        <div id="fi-chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🔵 PCA 2-D Projection</div>
+          <div class="badge badge-blue" id="pca-var-badge">—</div>
+        </div>
+        <canvas id="pcaCanvas" height="300"></canvas>
+        <div style="display:flex;gap:16px;margin-top:10px;font-size:11px;color:var(--muted);">
+          <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#34d399;margin-right:4px;"></span>Normal</span>
+          <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f87171;margin-right:4px;"></span>Malware</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ANALYZER ───────────────────────────────────────────── -->
+  <div class="page" id="page-analyzer">
+    <div class="analyzer-layout">
+      <!-- Sliders -->
+      <div class="card" style="padding-bottom:28px;">
+        <div class="card-header">
+          <div class="card-title">🎛️ Behavioral Feature Controls</div>
+          <span style="font-size:12px;color:var(--muted);">Adjust sliders to profile a program</span>
+        </div>
+        <div class="sliders-grid" id="sliderGrid"></div>
+        <div class="btn-row">
+          <button class="btn btn-primary"   onclick="runPredict()">🔍 Analyze</button>
+          <button class="btn btn-secondary" onclick="applyPreset('normal')">🔄 Reset</button>
+          <button class="btn btn-danger"    onclick="applyPreset('malware')">☠️ HydraRAT</button>
+        </div>
+      </div>
+
+      <!-- Gauge panel -->
+      <div class="gauge-panel">
+        <div class="card gauge-container">
+          <div style="font-size:13px;font-weight:600;margin-bottom:20px;">Threat Probability</div>
+          <div class="gauge-svg-wrap">
+            <svg class="gauge-svg" viewBox="0 0 220 130" width="220" height="130">
+              <path d="M 20 110 A 90 90 0 0 1 200 110" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="16" stroke-linecap="round"/>
+              <defs>
+                <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%"   stop-color="#34d399"/>
+                  <stop offset="50%"  stop-color="#fbbf24"/>
+                  <stop offset="100%" stop-color="#f87171"/>
+                </linearGradient>
+              </defs>
+              <path d="M 20 110 A 90 90 0 0 1 200 110" fill="none" stroke="url(#gaugeGrad)" stroke-width="16" stroke-linecap="round" opacity="0.5"/>
+              <g class="gauge-needle" id="gaugeNeedle" style="transform:rotate(-90deg);">
+                <line x1="110" y1="110" x2="110" y2="30" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+                <circle cx="110" cy="110" r="7" fill="white" opacity="0.9"/>
+              </g>
+              <text x="16"  y="128" font-size="10" fill="#34d399" font-family="Inter">0%</text>
+              <text x="96"  y="22"  font-size="10" fill="#fbbf24" font-family="Inter">50%</text>
+              <text x="180" y="128" font-size="10" fill="#f87171" font-family="Inter">100%</text>
+            </svg>
+            <div class="gauge-value-display">
+              <div class="gauge-pct" id="gaugePct" style="color:var(--muted);">—</div>
+              <div class="gauge-unit">Malware Probability</div>
+            </div>
+          </div>
+
+          <div class="verdict-box waiting" id="verdictBox">
+            <div class="verdict-label">CLASSIFICATION RESULT</div>
+            <div class="verdict-text" id="verdictText">AWAITING INPUT</div>
+          </div>
+
+          <div class="model-probs">
+            <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">Model Scores</div>
+            <div class="model-prob-row">
+              <span class="model-prob-label">🌲 Random Forest</span>
+              <div class="model-prob-bar-wrap"><div class="model-prob-bar rf" id="rfBar" style="width:0%"></div></div>
+              <span class="model-prob-val" id="rfVal">—</span>
+            </div>
+            <div class="model-prob-row">
+              <span class="model-prob-label">🚀 Gradient Boost</span>
+              <div class="model-prob-bar-wrap"><div class="model-prob-bar gb" id="gbBar" style="width:0%"></div></div>
+              <span class="model-prob-val" id="gbVal">—</span>
+            </div>
+            <div class="model-prob-row" style="margin-top:6px;padding-top:10px;border-top:1px solid var(--border);">
+              <span class="model-prob-label" style="font-weight:700;color:var(--text);">⚡ Ensemble</span>
+              <div class="model-prob-bar-wrap"><div class="model-prob-bar ens" id="ensBar" style="width:0%"></div></div>
+              <span class="model-prob-val" id="ensVal" style="font-weight:700;">—</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px;">
+          <div class="card-title" style="margin-bottom:14px;">⚠️ Risk Factors</div>
+          <div id="riskFactors" style="font-size:12px;color:var(--muted);">Adjust sliders to see risk analysis.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── VISUALIZATIONS ────────────────────────────────────── -->
+  <div class="page" id="page-visualizations">
+    <div class="viz-grid" id="vizGrid">
+      <div style="grid-column:span 2;text-align:center;padding:40px;color:var(--muted);">Loading visualizations...</div>
+    </div>
+  </div>
+
+  <!-- ── REPORT ─────────────────────────────────────────────── -->
+  <div class="page" id="page-report">
+    <div class="report-grid">
+      <div class="insight-card">
+        <div class="insight-title">🎯 Top Detection Characteristics</div>
+        <div class="insight-item"><span class="insight-key">entropy</span><span class="insight-desc">Packed/encrypted malware raises byte-entropy toward 8.0 — a near-perfect discriminator for obfuscated payloads.</span></div>
+        <div class="insight-item"><span class="insight-key">obfuscation</span><span class="insight-desc">Code obfuscation via API hashing, string encryption, and dead-code insertion is almost exclusively malicious (score ≥ 0.75).</span></div>
+        <div class="insight-item"><span class="insight-key">injections</span><span class="insight-desc">Cross-process memory writes (DLL injection, hollowing) are rare in legitimate software — 75× higher in malware.</span></div>
+        <div class="insight-item"><span class="insight-key">c2_beacon</span><span class="insight-desc">Short, periodic outbound connections (≤ 60s) are the heartbeat of C2 communication — absent in benign programs.</span></div>
+        <div class="insight-item"><span class="insight-key">privilege</span><span class="insight-desc">Token impersonation and UAC bypass attempts are 80× more frequent in malware — minimal in legitimate software.</span></div>
+        <div class="insight-item"><span class="insight-key">self_repl</span><span class="insight-desc">Self-replication (worms, viruses) creates file copies detectable via similarity hashing — near-zero in benign programs.</span></div>
+      </div>
+
+      <div class="insight-card">
+        <div class="insight-title">🚧 Model Limitations</div>
+        <div class="limit-item critical"><span class="limit-icon">🔄</span><div><div class="limit-name">Concept Drift</div><div class="limit-desc">Malware authors continuously evolve techniques. Models degrade up to 20% accuracy within 6 months without retraining.</div></div></div>
+        <div class="limit-item critical"><span class="limit-icon">🥷</span><div><div class="limit-name">Adversarial Evasion</div><div class="limit-desc">Sophisticated threats throttle API calls, sleep for days, and mimic benign behavioral signatures to evade ML detection.</div></div></div>
+        <div class="limit-item high"><span class="limit-icon">⚖️</span><div><div class="limit-name">Real-World Class Imbalance</div><div class="limit-desc">In production, malware-to-benign ratios can reach 1:10,000+, causing severe recall degradation if unaddressed.</div></div></div>
+        <div class="limit-item high"><span class="limit-icon">🆕</span><div><div class="limit-name">Zero-Day Malware</div><div class="limit-desc">Novel families using unseen techniques fall outside the training distribution and may be classified as normal.</div></div></div>
+        <div class="limit-item medium"><span class="limit-icon">🏖️</span><div><div class="limit-name">Sandbox Evasion</div><div class="limit-desc">Malware detects analysis environments via timing and hardware checks — lying dormant during feature collection.</div></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:18px;font-size:15px;">🚀 How to Improve Detection</div>
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;font-weight:600;">SHORT-TERM</div>
+          <div>
+            <span class="improve-tag tag-green">✓ Lower threshold to 0.3 for recall focus</span>
+            <span class="improve-tag tag-green">✓ Add SHAP explainability</span>
+            <span class="improve-tag tag-blue">→ Augment with network flow features</span>
+            <span class="improve-tag tag-blue">→ SMOTE for class imbalance</span>
+            <span class="improve-tag tag-blue">→ Integrate VirusTotal API</span>
+          </div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;font-weight:600;">MEDIUM-TERM</div>
+          <div>
+            <span class="improve-tag tag-purple">⚡ LSTM on raw API call sequences</span>
+            <span class="improve-tag tag-purple">⚡ Isolation Forest for zero-day detection</span>
+            <span class="improve-tag tag-yellow">★ Continuous MLOps retraining pipeline</span>
+          </div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;font-weight:600;">LONG-TERM</div>
+          <div>
+            <span class="improve-tag tag-red">🔬 Graph Neural Networks on call graphs</span>
+            <span class="improve-tag tag-red">🔬 Federated learning across sandboxes</span>
+            <span class="improve-tag tag-red">🔬 GAN-based adversarial training</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;font-size:15px;">🏗️ Recommended Production Architecture</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px;">
+        <div style="background:rgba(56,189,248,0.07);border:1px solid rgba(56,189,248,0.18);border-radius:10px;padding:16px;">
+          <div style="font-size:11px;color:var(--accent);font-weight:700;margin-bottom:10px;letter-spacing:1px;">LAYER 1 · STATIC</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.7;">PE Headers<br>Import Table<br>String Entropy<br>Signature Hashes</div>
+        </div>
+        <div style="background:rgba(129,140,248,0.07);border:1px solid rgba(129,140,248,0.18);border-radius:10px;padding:16px;">
+          <div style="font-size:11px;color:var(--accent2);font-weight:700;margin-bottom:10px;letter-spacing:1px;">LAYER 2 · DYNAMIC</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.7;">API Call Sequences<br>Behavioral Features<br>Memory Patterns<br>Process Trees</div>
+        </div>
+        <div style="background:rgba(52,211,153,0.07);border:1px solid rgba(52,211,153,0.18);border-radius:10px;padding:16px;">
+          <div style="font-size:11px;color:var(--green);font-weight:700;margin-bottom:10px;letter-spacing:1px;">LAYER 3 · NETWORK</div>
+          <div style="font-size:12px;color:var(--muted);line-height:1.7;">DNS Queries<br>IP Reputation<br>Traffic Volume<br>Beacon Intervals</div>
+        </div>
+      </div>
+      <div style="background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.2);border-radius:10px;padding:14px;text-align:center;font-size:13px;font-weight:600;color:var(--yellow);">
+        ⚡ FUSION LAYER — Stacking Ensemble: RF + GBM + LSTM + Anomaly Detector
+      </div>
+    </div>
+  </div>
+
+</main>
+</div><!-- .layout -->
+
+<script>
+/* ══════════════════════════════════════════════════════════════
+   STATE
+══════════════════════════════════════════════════════════════ */
+let STATS      = null;
+let FEAT_META  = null;
+let FEAT_NAMES = null;
+let currentVals    = {};
+let predictTimeout = null;
+
+const PRESETS = {
+  normal: {
+    api_calls_per_sec: 50, network_connections: 5, file_write_ops: 10,
+    registry_modifications: 3, process_injections: 0.2, crypto_api_calls: 2,
+    privilege_escalations: 0.1, suspicious_dll_loads: 0.3, memory_alloc_rate_mb: 20,
+    entropy_of_executable: 5.5, avg_cpu_usage_pct: 15, self_replication_score: 0.05,
+    c2_beacon_interval_sec: 300, obfuscation_score: 0.1, code_section_entropy: 5.0,
+  },
+  suspicious: {
+    api_calls_per_sec: 130, network_connections: 20, file_write_ops: 45,
+    registry_modifications: 18, process_injections: 5, crypto_api_calls: 15,
+    privilege_escalations: 3, suspicious_dll_loads: 5, memory_alloc_rate_mb: 75,
+    entropy_of_executable: 6.5, avg_cpu_usage_pct: 48, self_replication_score: 1.5,
+    c2_beacon_interval_sec: 90, obfuscation_score: 0.55, code_section_entropy: 6.5,
+  },
+  malware: {
+    api_calls_per_sec: 350, network_connections: 75, file_write_ops: 120,
+    registry_modifications: 60, process_injections: 25, crypto_api_calls: 55,
+    privilege_escalations: 18, suspicious_dll_loads: 22, memory_alloc_rate_mb: 250,
+    entropy_of_executable: 7.9, avg_cpu_usage_pct: 95, self_replication_score: 9.5,
+    c2_beacon_interval_sec: 5, obfuscation_score: 0.98, code_section_entropy: 7.85,
+  },
+};
+
+/* ══════════════════════════════════════════════════════════════
+   NAVIGATION — showPage never calls loadPreset; preset loading
+   is handled exclusively by loadPreset / applyPreset.
+══════════════════════════════════════════════════════════════ */
+const PAGE_META = {
+  dashboard:      ['Dashboard',       'Overview of dataset, models, and performance metrics'],
+  analyzer:       ['Live Analyzer',   'Adjust behavioral features and get real-time malware predictions'],
+  visualizations: ['Visualizations',  'Pre-generated charts and analysis plots from the ML pipeline'],
+  report:         ['Analysis Report', 'Feature importance, model limitations, and improvement roadmap'],
+};
+
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item[id^="nav-"]').forEach(n => n.classList.remove('active'));
+
+  const page = document.getElementById('page-' + name);
+  const nav  = document.getElementById('nav-'  + name);
+  if (page) page.classList.add('active');
+  if (nav)  nav.classList.add('active');
+
+  const [title, sub] = PAGE_META[name] || [name, ''];
+  document.getElementById('topbarTitle').textContent = title;
+  document.getElementById('topbarSub').textContent   = sub;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PRESETS
+   loadPreset  — called from sidebar; navigates to analyzer first
+   applyPreset — called from buttons inside the analyzer page
+══════════════════════════════════════════════════════════════ */
+function applyPreset(name) {
+  if (!FEAT_META) return;
+  const p = PRESETS[name];
+  if (!p) return;
+
+  // Clear all preset highlights
+  document.querySelectorAll('[id^="preset-"]').forEach(el => el.classList.remove('active'));
+  const el = document.getElementById('preset-' + name);
+  if (el) el.classList.add('active');
+
+  // Push values into sliders WITHOUT triggering navigation
+  Object.keys(p).forEach(k => {
+    const sl = document.getElementById('sl-' + k);
+    if (sl) { sl.value = p[k]; onSlider(k, p[k]); }
+  });
+
+  const labels = { normal: 'Normal Profile loaded', suspicious: 'Suspicious Profile loaded', malware: 'HydraRAT loaded' };
+  const colors = { normal: 'var(--green)', suspicious: 'var(--yellow)', malware: 'var(--red)' };
+  showToast(labels[name] || name, colors[name] || 'var(--accent)');
+}
+
+function loadPreset(name) {
+  // Navigate first, then apply — used by sidebar items
+  showPage('analyzer');
+  applyPreset(name);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   METRIC BARS
+══════════════════════════════════════════════════════════════ */
+function metricBars(data) {
+  const rows = [
+    ['Accuracy',  data.accuracy,  '#38bdf8'],
+    ['Precision', data.precision, '#818cf8'],
+    ['Recall',    data.recall,    '#34d399'],
+    ['F1-Score',  data.f1,        '#fbbf24'],
+  ];
+  return rows.map(([n, v, c]) => `
+    <div class="metric-row">
+      <span class="metric-name">${n}</span>
+      <div class="metric-bar-wrap">
+        <div class="metric-bar" style="width:${v*100}%;background:${c};"></div>
+      </div>
+      <span class="metric-val" style="color:${c};">${(v*100).toFixed(2)}%</span>
+    </div>`).join('');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   CONFUSION MATRIX
+══════════════════════════════════════════════════════════════ */
+function cmHTML(cm) {
+  const [[tn,fp],[fn,tp]] = cm;
+  return `
+    <div class="cm-cell cm-tn"><div class="cm-num">${tn}</div><div class="cm-lbl">TN</div></div>
+    <div class="cm-cell cm-fp"><div class="cm-num">${fp}</div><div class="cm-lbl">FP</div></div>
+    <div class="cm-cell cm-fn"><div class="cm-num">${fn}</div><div class="cm-lbl">FN</div></div>
+    <div class="cm-cell cm-tp"><div class="cm-num">${tp}</div><div class="cm-lbl">TP</div></div>`;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   FEATURE IMPORTANCE
+══════════════════════════════════════════════════════════════ */
+const FI_COLORS = [
+  '#f87171','#fb923c','#fbbf24','#a3e635','#34d399',
+  '#22d3ee','#38bdf8','#818cf8','#c084fc','#f472b6',
+  '#f87171','#fb923c','#fbbf24','#a3e635','#34d399',
+];
+function renderFI(data) {
+  const max = data[0].value;
+  return data.map((d, i) => `
+    <div class="fi-row">
+      <span class="fi-name" title="${d.name}">${d.name.replace(/_/g,' ')}</span>
+      <div class="fi-bar-wrap">
+        <div class="fi-bar" style="width:${d.value/max*100}%;background:${FI_COLORS[i]};"></div>
+      </div>
+      <span class="fi-val">${d.value.toFixed(4)}</span>
+    </div>`).join('');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PCA SCATTER
+══════════════════════════════════════════════════════════════ */
+function renderPCA(pcaData) {
+  const canvas = document.getElementById('pcaCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W   = canvas.offsetWidth || 400;
+  const H   = 300;
+  canvas.width  = W;
+  canvas.height = H;
+
+  const pts    = pcaData.points;
+  const labels = pcaData.labels;
+  const xs  = pts.map(p => p[0]);
+  const ys  = pts.map(p => p[1]);
+  const pad = 30;
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const rangeX = maxX - minX || 1;
+  const rangeY = maxY - minY || 1;
+
+  function toPixel(x, y) {
+    return [
+      pad + (x - minX) / rangeX * (W - 2*pad),
+      H - pad - (y - minY) / rangeY * (H - 2*pad),
+    ];
+  }
+
+  ctx.clearRect(0, 0, W, H);
+  // Grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  for (let i = 0; i <= 5; i++) {
+    const gx = pad + i/5*(W-2*pad);
+    const gy = pad + i/5*(H-2*pad);
+    ctx.beginPath(); ctx.moveTo(gx, pad);   ctx.lineTo(gx, H-pad); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pad, gy);   ctx.lineTo(W-pad, gy); ctx.stroke();
+  }
+  // Data points
+  pts.forEach((p, i) => {
+    const [px, py] = toPixel(p[0], p[1]);
+    ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI*2);
+    ctx.fillStyle = labels[i] === 0 ? 'rgba(52,211,153,0.45)' : 'rgba(248,113,113,0.45)';
+    ctx.fill();
+  });
+
+  const v = pcaData.variance;
+  document.getElementById('pca-var-badge').textContent = `PC1 ${v[0]}% + PC2 ${v[1]}%`;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   BUILD SLIDERS
+══════════════════════════════════════════════════════════════ */
+function buildSliders(meta, names) {
+  const grid = document.getElementById('sliderGrid');
+  grid.innerHTML = names.map(name => {
+    const m    = meta[name];
+    const step = m.max <= 1 ? 0.01 : m.max <= 10 ? 0.1 : 1;
+    return `
+    <div class="slider-item">
+      <div class="slider-header">
+        <span class="slider-label">${m.label}</span>
+        <span class="slider-value" id="val-${name}">${m.normal} <span style="opacity:0.5;font-size:10px;">${m.unit}</span></span>
+      </div>
+      <input type="range" id="sl-${name}" min="${m.min}" max="${m.max}" step="${step}" value="${m.normal}" oninput="onSlider('${name}', this.value)"/>
+    </div>`;
+  }).join('');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   SLIDER CHANGE — updates label color and fires predict
+══════════════════════════════════════════════════════════════ */
+function onSlider(name, rawVal) {
+  const val = parseFloat(rawVal);
+  currentVals[name]  = val;
+  const m   = FEAT_META[name];
+
+  // Threat ratio: for inverted features (c2_beacon), low = more suspicious
+  let threatRatio;
+  if (m.inverted) {
+    // Flip: low value near malware level is dangerous
+    threatRatio = 1 - (val - m.min) / (m.max - m.min);
+  } else {
+    threatRatio = (val - m.min) / (m.max - m.min);
+  }
+
+  const valEl = document.getElementById('val-' + name);
+  if (valEl) {
+    valEl.innerHTML = `${val} <span style="opacity:0.5;font-size:10px;">${m.unit}</span>`;
+    valEl.className = 'slider-value' + (threatRatio > 0.75 ? ' danger' : threatRatio > 0.5 ? ' warning' : ' safe');
+  }
+
+  // Color the slider track
+  const sl = document.getElementById('sl-' + name);
+  if (sl) {
+    const pct = ((val - m.min) / (m.max - m.min)) * 100;
+    sl.style.background = `linear-gradient(to right, var(--accent) 0%, var(--accent2) ${pct}%, rgba(255,255,255,0.1) ${pct}%)`;
+  }
+
+  // Debounced auto-predict
+  clearTimeout(predictTimeout);
+  predictTimeout = setTimeout(runPredict, 350);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PREDICTION
+══════════════════════════════════════════════════════════════ */
+async function runPredict() {
+  if (!FEAT_NAMES || !FEAT_META) return;
+  const body = {};
+  FEAT_NAMES.forEach(f => { body[f] = currentVals[f] ?? PRESETS.normal[f] ?? 0; });
+
+  try {
+    const res  = await fetch('/api/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    updateGauge(data);
+    updateRiskFactors(body);
+  } catch(e) { console.error('Predict error:', e); }
+}
+
+function updateGauge(data) {
+  const pct = data.ensemble;
+  const isM = data.verdict === 'MALWARE';
+
+  // Rotate needle: -90° = 0%, +90° = 100%
+  const deg = -90 + (pct / 100) * 180;
+  document.getElementById('gaugeNeedle').style.transform = `rotate(${deg}deg)`;
+
+  const color = isM ? 'var(--red)' : (pct > 40 ? 'var(--yellow)' : 'var(--green)');
+  const pctEl = document.getElementById('gaugePct');
+  pctEl.textContent = pct.toFixed(1) + '%';
+  pctEl.style.color = color;
+
+  const vBox = document.getElementById('verdictBox');
+  const vTxt = document.getElementById('verdictText');
+  vBox.className    = 'verdict-box ' + (isM ? 'malware' : 'normal');
+  vTxt.textContent  = data.verdict;
+
+  document.getElementById('rfBar').style.width  = data.rf  + '%';
+  document.getElementById('gbBar').style.width  = data.gb  + '%';
+  document.getElementById('ensBar').style.width = pct + '%';
+  document.getElementById('rfVal').textContent  = data.rf.toFixed(1) + '%';
+  document.getElementById('gbVal').textContent  = data.gb.toFixed(1) + '%';
+  document.getElementById('ensVal').textContent = pct.toFixed(1) + '%';
+}
+
+/* ══════════════════════════════════════════════════════════════
+   RISK FACTORS — uses inverted flag for c2_beacon
+══════════════════════════════════════════════════════════════ */
+function updateRiskFactors(vals) {
+  if (!FEAT_META) return;
+  const risks = [];
+  Object.entries(FEAT_META).forEach(([key, m]) => {
+    const v = parseFloat(vals[key] ?? 0);
+    // Compute how "malware-like" this value is, accounting for inverted features
+    let threatRatio;
+    if (m.inverted) {
+      // Low C2 interval (near malware=30s) is dangerous; high (near normal=300s) is safe
+      const normalised = (v - m.min) / (m.max - m.min);
+      threatRatio = 1 - normalised;   // closer to min → closer to 1
+    } else {
+      threatRatio = v / (m.malware || 1);
+    }
+    if (threatRatio >= 0.85)      risks.push({ key, label: m.label, threatRatio, level: 'critical' });
+    else if (threatRatio >= 0.55) risks.push({ key, label: m.label, threatRatio, level: 'high' });
+  });
+  risks.sort((a, b) => b.threatRatio - a.threatRatio);
+
+  const el = document.getElementById('riskFactors');
+  if (risks.length === 0) {
+    el.innerHTML = '<span style="color:var(--green);">✅ No significant risk factors detected.</span>';
+  } else {
+    el.innerHTML = risks.slice(0, 6).map(r => {
+      const isCrit = r.level === 'critical';
+      const rgb    = isCrit ? '248,113,113' : '251,191,36';
+      return `
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px 10px;border-radius:7px;background:rgba(${rgb},0.08);border:1px solid rgba(${rgb},0.2);">
+        <span style="font-size:14px;">${isCrit ? '🔴' : '🟡'}</span>
+        <div>
+          <div style="font-size:12px;font-weight:600;color:var(--text);">${r.label}</div>
+          <div style="font-size:10px;color:var(--muted);font-family:var(--mono);">${(r.threatRatio*100).toFixed(0)}% threat signal</div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   VISUALIZATIONS
+══════════════════════════════════════════════════════════════ */
+const VIZ_META = [
+  ['fig1_feature_distributions.png',  '📊 Feature Distributions',       'Histogram overlays for all 15 behavioral features',          false],
+  ['fig2_class_dist_and_metrics.png', '🥧 Class Distribution & Metrics', 'Dataset balance and model performance comparison',            false],
+  ['fig3_confusion_matrices.png',     '🔲 Confusion Matrices',           'True/False Positive and Negative counts for both models',     false],
+  ['fig4_roc_curves.png',             '📈 ROC Curves',                   'Receiver Operating Characteristic for both models',           false],
+  ['fig5_feature_importance.png',     '📌 Feature Importance',           'Random Forest ranked behavioral feature importances',         false],
+  ['fig6_pca_scatter.png',            '🔵 PCA 2-D Projection',           'Principal Component scatter with simulated malware',          false],
+  ['fig7_malware_gauge.png',          '🎯 Detection Probability Gauge',  'Simulated HydraRAT malware probability scores',               false],
+  ['fig8_correlation_heatmap.png',    '🌡️ Correlation Heatmap',          'Feature inter-correlations and label correlation',            true],
+];
+
+function renderViz(images) {
+  const grid = document.getElementById('vizGrid');
+  grid.innerHTML = VIZ_META.map(([fname, title, desc, wide]) => {
+    const b64 = images[fname] || '';
+    const src = b64 ? `data:image/png;base64,${b64}` : '';
+    return `
+    <div class="viz-card${wide ? ' wide' : ''}" onclick="${src ? `openLightbox('${src}')` : ''}">
+      <div class="viz-card-header">
+        <span>${title}</span>
+        <span style="font-size:11px;color:var(--muted);">${desc}</span>
+      </div>
+      ${src
+        ? `<img src="${src}" alt="${title}" loading="lazy"/>`
+        : `<div class="viz-placeholder">Image not found in malware_detection_output/</div>`
+      }
+    </div>`;
+  }).join('');
+}
+
+function openLightbox(src) {
+  if (!src) return;
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightbox').classList.add('open');
+}
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+}
+document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
+document.getElementById('lightbox').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeLightbox();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+
+/* ══════════════════════════════════════════════════════════════
+   PARTICLES
+══════════════════════════════════════════════════════════════ */
+function initParticles() {
+  const canvas = document.getElementById('particleCanvas');
+  const ctx    = canvas.getContext('2d');
+  let W, H;
+
+  const particles = Array.from({ length: 55 }, () => ({
+    x:  Math.random() * 1920,
+    y:  Math.random() * 1080,
+    r:  Math.random() * 1.5 + 0.3,
+    vx: (Math.random() - 0.5) * 0.3,
+    vy: (Math.random() - 0.5) * 0.3,
+    o:  Math.random() * 0.4 + 0.1,
+  }));
+
+  function resize() {
+    W = canvas.width  = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  (function draw() {
+    ctx.clearRect(0, 0, W, H);
+    particles.forEach(p => {
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+      if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      ctx.fillStyle = `rgba(56,189,248,${p.o})`;
+      ctx.fill();
+    });
+    for (let i = 0; i < particles.length; i++) {
+      for (let j = i+1; j < particles.length; j++) {
+        const dx = particles[i].x - particles[j].x;
+        const dy = particles[i].y - particles[j].y;
+        const d  = Math.sqrt(dx*dx + dy*dy);
+        if (d < 120) {
+          ctx.beginPath();
+          ctx.moveTo(particles[i].x, particles[i].y);
+          ctx.lineTo(particles[j].x, particles[j].y);
+          ctx.strokeStyle = `rgba(56,189,248,${0.06*(1-d/120)})`;
+          ctx.lineWidth = 0.5;
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(draw);
+  })();
+}
+
+/* ══════════════════════════════════════════════════════════════
+   TOAST
+══════════════════════════════════════════════════════════════ */
+let toastTimer = null;
+function showToast(msg, color) {
+  let t = document.getElementById('toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'toast';
+    document.body.appendChild(t);
+  }
+  t.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:${color||'var(--accent)'};flex-shrink:0;"></span>${msg}`;
+  t.style.borderColor = color || 'var(--border-h)';
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   INIT
+══════════════════════════════════════════════════════════════ */
+async function init() {
+  initParticles();
+
+  const overlay   = document.getElementById('loadingOverlay');
+  const loadText  = document.getElementById('loadingText');
+
+  // Hard fallback: never let the overlay block indefinitely
+  const fallback = setTimeout(() => {
+    overlay.classList.add('hidden');
+    setTimeout(() => overlay.style.display = 'none', 500);
+  }, 12000);
+
+  function hideOverlay() {
+    clearTimeout(fallback);
+    overlay.classList.add('hidden');
+    setTimeout(() => overlay.style.display = 'none', 500);
+  }
+
+  try {
+    loadText.textContent = 'Fetching model statistics...';
+    const res = await fetch('/api/stats');
+    if (!res.ok) throw new Error('Stats API returned ' + res.status);
+    STATS      = await res.json();
+    FEAT_META  = STATS.feature_meta;
+    FEAT_NAMES = STATS.feature_names;
+
+    loadText.textContent = 'Rendering dashboard...';
+
+    // Populate stats cards
+    document.getElementById('s-total').textContent    = STATS.dataset.total.toLocaleString();
+    document.getElementById('s-normal').textContent   = STATS.dataset.normal.toLocaleString();
+    document.getElementById('s-malware').textContent  = STATS.dataset.malware.toLocaleString();
+    document.getElementById('s-features').textContent = STATS.dataset.features;
+
+    // Model metric bars
+    document.getElementById('rf-metrics').innerHTML = metricBars(STATS.models.rf);
+    document.getElementById('gb-metrics').innerHTML = metricBars(STATS.models.gb);
+    document.getElementById('rf-auc-badge').textContent = 'AUC ' + STATS.models.rf.auc.toFixed(4);
+    document.getElementById('gb-auc-badge').textContent = 'AUC ' + STATS.models.gb.auc.toFixed(4);
+
+    // Confusion matrices
+    document.getElementById('cm-rf').innerHTML = cmHTML(STATS.models.rf.cm);
+    document.getElementById('cm-gb').innerHTML = cmHTML(STATS.models.gb.cm);
+
+    // Feature importance
+    document.getElementById('fi-chart').innerHTML = renderFI(STATS.feature_importance);
+
+    // Sliders (build without navigating to analyzer)
+    buildSliders(FEAT_META, FEAT_NAMES);
+    // Set initial slider values silently (no navigation)
+    Object.entries(PRESETS.normal).forEach(([k, v]) => {
+      currentVals[k] = v;
+      const sl = document.getElementById('sl-' + k);
+      if (sl) {
+        sl.value = v;
+        onSlider(k, v);
+      }
+    });
+
+    // Hide overlay before loading heavy images
+    hideOverlay();
+
+    // PCA needs visible canvas — render after a frame
+    setTimeout(() => {
+      try { renderPCA(STATS.pca); } catch(e) { console.warn('PCA render failed:', e); }
+    }, 150);
+
+    // Load images asynchronously in background
+    fetch('/api/images')
+      .then(r => r.json())
+      .then(imgs => renderViz(imgs))
+      .catch(e => { console.warn('Images failed:', e); renderViz({}); });
+
+  } catch(err) {
+    console.error('Init error:', err);
+    loadText.textContent = 'Error: ' + err.message;
+    setTimeout(hideOverlay, 1500);
+  }
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
